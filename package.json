@@ -1,0 +1,41 @@
+{
+  "name": "maallem",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Job platform for construction: workers find jobs, companies find workers",
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "node --experimental-strip-types --watch src/server/index.ts",
+    "start": "node --experimental-strip-types src/server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "build:demo": "tsc --noEmit && vite build --mode demo && cp dist/index.html dist/404.html"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@fontsource-variable/cairo": "^6.0.0",
+    "@fontsource-variable/overpass": "^6.0.1",
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "sql.js": "^1.17.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
