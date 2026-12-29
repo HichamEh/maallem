@@ -69,6 +69,6 @@ Settings: `PORT`, `DATABASE` (file path), `SAMPLE=no` (start empty), `NODE_ENV=p
 
 ## Built with
 
-TypeScript, React, Express, SQLite, Zod, Vite and Vitest. Built with help from Claude.
+TypeScript, React, Express, SQLite, Zod, Vite and Vitest.
 
 MIT licence.
