@@ -118,3 +118,6 @@ dialog { border: 0; padding: 0; margin: auto; width: min(34rem, calc(100vw - 2re
   .bar, .posts li, .job-row, .pitch form { grid-template-columns: minmax(0, 1fr); } .why li { grid-template-columns: 1fr auto; } .why span { grid-column: 1 / -1; grid-row: 2; } .job dl div { grid-template-columns: minmax(0, 1fr); gap: 0; } .doors svg { width: 4.8rem; } .chat form { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.contact { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; } .contact > :last-child:not(:first-child) { flex-basis: 100%; }
+[lang=ar] .hero h1 { line-height: 1.3; }

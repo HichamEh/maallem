@@ -9,11 +9,12 @@ import { openDatabase } from '../src/server/sqlite.ts'
 
 let db: Db, api: Api, now = new Date('2027-01-11T09:00:00Z')
 const options = { now: () => now, passwordRounds: 1000 }
-const JOB = { title: 'Mason, small house', trade: 'mason', city: 'Lyon', contract: 'project', payMin: 16, payMax: 19, start: '2027-02-01', positions: 1, years: 2, housing: false, transport: false, description: 'You build the walls of a small house with one partner and a mixer.', certs: ['safety'] }
+const JOB = { title: 'Mason, small house', trade: 'mason', city: 'Casablanca', contract: 'project', payMin: 220, payMax: 270, start: '2027-02-01', positions: 1, years: 2, housing: false, transport: false, description: 'You build the walls of a small house with one partner and a mixer.', certs: ['safety'], declared: true }
 
+let number = 0
 /** A signed-in person: remembers the session like a browser does. */
 async function person(role: 'worker' | 'company', email: string, extra: object = {}) {
-  const r = await api({ method: 'POST', path: '/register', body: { role, name: `Test ${role}`, email, password: 'a long password', city: 'Lyon', ...(role === 'worker' ? { trade: 'mason' } : { company: 'Test Ltd' }), ...extra } })
+  const r = await api({ method: 'POST', path: '/register', body: { role, name: `Test ${role}`, email, password: 'a long password', city: 'Casablanca', ...(role === 'worker' ? { trade: 'mason', phone: `06 11 22 33 ${String(++number % 100).padStart(2, '0')}` } : { company: 'Test SARL', ice: '000000000000001' }), ...extra } })
   expect(r.status).toBe(201)
   const token = r.session!
   return async (method: string, path: string, body?: unknown, query?: Record<string, string>) => {
@@ -24,10 +25,11 @@ async function person(role: 'worker' | 'company', email: string, extra: object =
 type Person = Awaited<ReturnType<typeof person>>
 let worker: Person, company: Person, job: number
 const apply = async (who = worker) => (await who('POST', `/jobs/${job}/apply`, { message: 'Hello' })).body.id as number
-const move = (who: Person, id: number, status: Status) => who('POST', `/applications/${id}/status`, { status, ...(status === 'offer' ? { offer: { pay: 18, start: '2027-02-01' } } : {}) })
+const move = (who: Person, id: number, status: Status) => who('POST', `/applications/${id}/status`, { status, ...(status === 'offer' ? { offer: { pay: 250, start: '2027-02-01' } } : {}) })
 
 beforeEach(async () => {
   now = new Date('2027-01-11T09:00:00Z')
+  number = 0
   db = openDatabase(':memory:')
   api = createApi(db, options)
   worker = await person('worker', 'w@test.dev')
@@ -36,9 +38,29 @@ beforeEach(async () => {
 })
 
 describe('accounts', () => {
-  const login = (email: string, password: string, role = 'worker') => api({ method: 'POST', path: '/login', body: { email, password, role } })
+  const login = (login: string, password: string, role = 'worker') => api({ method: 'POST', path: '/login', body: { login, password, role } })
 
   it('signs in, whatever the case of the email', async () => { expect((await login('W@Test.dev', 'a long password')).status).toBe(200) })
+  it('signs in with a phone number, however it is written', async () => {
+    for (const phone of ['0611223301', '06 11 22 33 01', '+212 6 11 22 33 01', '00212611223301', '06-11-22-33-01']) expect((await login(phone, 'a long password')).status, phone).toBe(200)
+    expect((await login('0611223399', 'a long password')).body).toEqual({ error: 'login' })
+    expect((await login('+33 6 11 22 33 01', 'a long password')).body).toEqual({ error: 'invalid', fields: { login: 'login' } })
+  })
+  it('counts wrong passwords for one phone together, in every way of writing it', async () => {
+    for (let i = 0; i < 8; i++) await login(i % 2 ? '0611223301' : '+212 611 22 33 01', 'wrong password')
+    expect((await login('06 11 22 33 01', 'a long password')).status).toBe(429)
+  })
+  it('does not need an email from a worker', async () => {
+    const who = await person('worker', ''), again = await person('worker', '')
+    expect((await who('GET', '/me')).body).toMatchObject({ email: null, phone: '+212611223302' })
+    const p = (await again('GET', '/profile')).body
+    expect((await again('PUT', '/profile', { ...p, phone: '0611223302' })).body.fields).toEqual({ phone: 'taken' })
+    expect((await again('PUT', '/profile', { ...p, email: 'W@test.dev' })).body.fields).toEqual({ email: 'taken' })
+  })
+  it('asks a company for an ICE with 15 digits', async () => {
+    const r = await api({ method: 'POST', path: '/register', body: { role: 'company', name: 'A', company: 'B', email: 'z@test.dev', password: 'a long password', city: 'Rabat', ice: '1234' } })
+    expect((r.body as any).fields).toEqual({ ice: 'ice' })
+  })
   it('gives the same answer for a wrong password and an unknown email', async () => {
     const a = await login('w@test.dev', 'wrong password'), b = await login('nobody@test.dev', 'wrong password')
     expect([a.status, a.body]).toEqual([b.status, b.body])
@@ -68,12 +90,12 @@ describe('accounts', () => {
     expect((await api({ method: 'GET', path: '/me', token: second })).body).toBeNull()
   })
   it('explains what is wrong in a form', async () => {
-    const r = await api({ method: 'POST', path: '/register', body: { role: 'worker', name: '', email: 'x', password: 'short' } })
+    const r = await api({ method: 'POST', path: '/register', body: { role: 'worker', name: '', email: 'x', phone: '', password: 'short' } })
     expect(r.status).toBe(422)
-    expect((r.body as any).fields).toMatchObject({ name: 'required', email: 'email', password: 'short', trade: 'required' })
+    expect((r.body as any).fields).toMatchObject({ name: 'required', email: 'email', password: 'short', trade: 'required', phone: 'required' })
   })
   it('refuses a second account with the same email', async () => {
-    const r = await api({ method: 'POST', path: '/register', body: { role: 'worker', name: 'B', email: 'W@test.dev', password: 'a long password', trade: 'mason', city: 'Lyon' } })
+    const r = await api({ method: 'POST', path: '/register', body: { role: 'worker', name: 'B', email: 'W@test.dev', password: 'a long password', phone: '0755555555', trade: 'mason', city: 'Casablanca' } })
     expect((r.body as any).fields).toEqual({ email: 'taken' })
   })
   it('deletes an account and everything in it, with the password', async () => {
@@ -104,14 +126,14 @@ describe('permissions', () => {
   })
   it('shares phone and email only from the interview step', async () => {
     const p = (await worker('GET', '/profile')).body
-    await worker('PUT', '/profile', { ...p, phone: '+33 1 23' })
+    await worker('PUT', '/profile', { ...p, phone: '07 12 34 56 78' })
     const id = await apply()
     const before = (await company('GET', `/applications/${id}`)).body
     expect(before.worker.profile.phone).toBe('')
     expect(before.worker.email).toBeUndefined()
     await move(company, id, 'interview')
     const after = (await company('GET', `/applications/${id}`)).body
-    expect([after.worker.profile.phone, after.worker.email]).toEqual(['+33 1 23', 'w@test.dev'])
+    expect([after.worker.profile.phone, after.worker.email]).toEqual(['+212712345678', 'w@test.dev'])
   })
   it('leaves hidden workers out of the search, and never shows phones there', async () => {
     const list = (await company('GET', '/workers')).body
@@ -165,27 +187,42 @@ describe('applying', () => {
     const id = await apply()
     await move(company, id, 'shortlisted')
     expect((await company('POST', `/applications/${id}/status`, { status: 'offer' })).status).toBe(422)
-    expect((await company('POST', `/applications/${id}/status`, { status: 'offer', offer: { pay: 18, start: '2026-01-01' } })).status).toBe(422)
+    expect((await company('POST', `/applications/${id}/status`, { status: 'offer', offer: { pay: 250, start: '2026-01-01' } })).status).toBe(422)
   })
 })
 
 describe('jobs', () => {
   it('checks the form', async () => {
-    const r = await company('POST', '/jobs', { ...JOB, title: ' ', payMin: 25, start: '2026-12-01', description: 'short' })
+    const r = await company('POST', '/jobs', { ...JOB, title: ' ', payMin: 400, start: '2026-12-01', description: 'short' })
     expect(r.body.fields).toMatchObject({ title: 'required', description: 'short' })
-    expect((await company('POST', '/jobs', { ...JOB, payMin: 25 })).body.fields).toEqual({ payMax: 'order' })
+    expect((await company('POST', '/jobs', { ...JOB, payMin: 400 })).body.fields).toEqual({ payMax: 'order' })
     expect((await company('POST', '/jobs', { ...JOB, start: '2026-12-01' })).body.fields).toEqual({ start: 'past' })
   })
+  it('refuses pay under the legal minimum, in a job and in an offer', async () => {
+    expect((await company('POST', '/jobs', { ...JOB, payMin: 143.35 })).body.fields).toEqual({ payMin: 'pay' })
+    expect((await company('POST', '/jobs', { ...JOB, payMin: 143.36 })).status).toBe(200)
+    const id = await apply()
+    await move(company, id, 'shortlisted')
+    expect((await company('POST', `/applications/${id}/status`, { status: 'offer', offer: { pay: 100, start: '2027-02-01' } })).body.fields).toEqual({ 'offer.pay': 'pay' })
+  })
+  it('needs the CNSS promise', async () => { for (const declared of [false, undefined]) expect((await company('POST', '/jobs', { ...JOB, declared })).body.fields).toEqual({ declared: 'declare' }) })
   it('finds jobs by word, distance, pay and housing', async () => {
-    const paris = (await company('POST', '/jobs', { ...JOB, title: 'Night painter', trade: 'painter', city: 'Paris', payMax: 30, housing: true })).body.id
+    const rabat = (await company('POST', '/jobs', { ...JOB, title: 'Night painter', trade: 'painter', city: 'Rabat', payMax: 400, housing: true })).body.id
     const find = async (query: Record<string, string>) => (await api({ method: 'GET', path: '/jobs', query })).body as any
     const ids = async (q: Record<string, string>) => (await find(q)).jobs.map((j: any) => j.id)
-    expect(await ids({ q: 'night PAINTER' })).toEqual([paris])
-    expect(await ids({ near: 'Grenoble', km: '100' })).toEqual([job])
-    expect(await ids({ pay: '25' })).toEqual([paris])
-    expect(await ids({ housing: '1' })).toEqual([paris])
+    expect(await ids({ q: 'night PAINTER' })).toEqual([rabat])
+    expect(await ids({ near: 'Settat', km: '100' })).toEqual([job])
+    expect(await ids({ region: 'RSK' })).toEqual([rabat])
+    expect(await ids({ pay: '300' })).toEqual([rabat])
+    expect(await ids({ housing: '1' })).toEqual([rabat])
     expect((await find({ trade: 'mason' })).total).toEqual({ mason: 1, painter: 1 })
     expect(await ids({ q: `' OR 1=1 --` })).toEqual([])
+  })
+  it('understands Darija, Arabic and words without accents', async () => {
+    await company('POST', '/jobs', { ...JOB, trade: 'plasterer', city: 'Fès', title: 'Arches' })
+    const titles = async (q: string) => ((await api({ method: 'GET', path: '/jobs', query: { q } })).body as any).jobs.map((j: any) => j.title)
+    for (const q of ['gebbas', 'جباس', 'الجبّاس', 'platrier', 'fes', 'فاس']) expect(await titles(q), q).toEqual(['Arches'])
+    for (const q of ['macon', 'بناء', 'الدار البيضاء']) expect(await titles(q), q).toEqual([JOB.title])
   })
   it('hides a closed job, except from people who are part of it', async () => {
     await apply()
@@ -197,8 +234,8 @@ describe('jobs', () => {
 })
 
 describe('match score', () => {
-  const needs = { trade: 'formwork', city: 'Lyon', certs: ['safety', 'height'], years: 4, start: '2027-03-01' } as const
-  const has = { trade: 'formwork', city: 'Lyon', radius: 50, years: 5, available: '2027-02-01', certs: [{ code: 'safety', expires: null }, { code: 'height', expires: '2028-01-01' }] } as const
+  const needs = { trade: 'formwork', city: 'Casablanca', certs: ['safety', 'height'], years: 4, start: '2027-03-01' } as const
+  const has = { trade: 'formwork', city: 'Casablanca', radius: 50, years: 5, available: '2027-02-01', certs: [{ code: 'safety', expires: null }, { code: 'height', expires: '2028-01-01' }] } as const
   const score = (change: object) => match({ ...needs, certs: [...needs.certs] }, { ...has, certs: [...has.certs], ...change } as never)
 
   it('gives 100 to a perfect fit', () => expect(score({}).score).toBe(100))
@@ -207,7 +244,7 @@ describe('match score', () => {
     expect(m.reasons.find((r) => r.key === 'certs')).toMatchObject({ points: 13, expired: ['height'], missing: [] })
   })
   it('gives part of the points to a related trade', () => { expect(score({ trade: 'carpenter' }).score).toBe(78); expect(score({ trade: 'painter' }).score).toBe(60) })
-  it('loses points outside the travel radius', () => expect(score({ city: 'Hamburg' }).reasons.find((r) => r.key === 'distance')!.points).toBe(0))
+  it('loses points outside the travel radius', () => expect(score({ city: 'Dakhla' }).reasons.find((r) => r.key === 'distance')!.points).toBe(0))
   it('always stays between 0 and 100', () => { const m = score({ trade: null, city: null, years: 0, available: '2030-01-01', certs: [] }); expect(m.score).toBe(0) })
 })
 
@@ -216,7 +253,7 @@ describe('over HTTP', () => {
     await fillSample(db, now, 1000)
     const server = createApp(api).listen(0)
     const base = `http://localhost:${(server.address() as { port: number }).port}`
-    const send = (headers: object) => fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ email: DEMO.worker, password: DEMO.password, role: 'worker' }) })
+    const send = (headers: object) => fetch(`${base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ login: DEMO.worker, password: DEMO.password, role: 'worker' }) })
     try {
       const ok = await send({ origin: base })
       const cookie = ok.headers.get('set-cookie')!

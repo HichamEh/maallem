@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MOVES, type Status } from '../../core/catalog'
+import { MAX_DAY, MIN_DAY, MOVES, type Status } from '../../core/catalog'
 import type { Application } from '../../core/types'
 import { errorText, useApp } from '../app'
 import { ApiError, call } from '../client'
@@ -25,8 +25,8 @@ export function useMove(onDone: (a: Application) => void) {
   const dialog = !ask ? null : ask.to === 'rejected' ? <Confirm danger text={t.confirmReject(ask.a.worker.name)} onNo={() => setAsk(null)} onYes={() => void send(ask.a, 'rejected')} /> : (
     <Dialog title={t.offerTitle(ask.a.worker.name)} onClose={() => setAsk(null)}>
       <form noValidate onSubmit={(e) => { e.preventDefault(); void send(ask.a, 'offer', { offer: { pay: Number(offer.pay), start: offer.start } }) }}>
-        <p>{ask.a.job.title}, {f.pay(ask.a.job.payMin, ask.a.job.payMax)} {t.perHour}{ask.a.worker.profile.rate ? `. ${t.wants(f.money(ask.a.worker.profile.rate))}` : ''}</p>
-        <div className="two"><Field label={t.pay} error={fields['offer.pay']}>{(p) => <input {...p} type="number" min="8" max="300" step="0.5" inputMode="decimal" value={offer.pay} onChange={(e) => setOffer({ ...offer, pay: e.target.value })} />}</Field>
+        <p>{ask.a.job.title}, {f.pay(ask.a.job.payMin, ask.a.job.payMax)} {t.perDay}{ask.a.worker.profile.rate ? `. ${t.wants(f.money(ask.a.worker.profile.rate))}` : ''}</p>
+        <div className="two"><Field label={t.pay} error={fields['offer.pay']}>{(p) => <input {...p} type="number" min={MIN_DAY} max={MAX_DAY} step="any" inputMode="decimal" value={offer.pay} onChange={(e) => setOffer({ ...offer, pay: e.target.value })} />}</Field>
           <Field label={t.startDate} error={fields['offer.start']}>{(p) => <input {...p} type="date" value={offer.start} onChange={(e) => setOffer({ ...offer, start: e.target.value })} />}</Field></div>
         <div className="row end"><button type="button" className="button plain" onClick={() => setAsk(null)}>{t.cancel}</button><button className="button">{t.sendOffer}</button></div>
       </form>

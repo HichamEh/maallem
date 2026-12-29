@@ -31,7 +31,7 @@ export default function Home() {
       <div className="tape"><p>{data ? t.openJobs(f.n(total)) : '\u00a0'}</p></div>
       <section className="newest">
         <h2>{t.newest}</h2>
-        <ul>{data?.jobs.slice(0, 6).map((j) => <li key={j.id}><Link to={`/jobs/${j.id}`}><h3>{j.title}</h3><p>{j.company.name}</p><strong>{f.pay(j.payMin, j.payMax)} <small>{t.perHour}</small></strong></Link><JobFacts job={j} /></li>)}</ul>
+        <ul>{data?.jobs.slice(0, 6).map((j) => <li key={j.id}><Link to={`/jobs/${j.id}`}><h3>{j.title}</h3><p>{j.company.name}</p><strong>{f.pay(j.payMin, j.payMax)} <small>{t.perDay}</small></strong></Link><JobFacts job={j} /></li>)}</ul>
         <Link className="button plain" to="/jobs">{t.seeAll}</Link>
       </section>
       {!me && <section className="sides">

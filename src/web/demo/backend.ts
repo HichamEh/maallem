@@ -5,7 +5,7 @@ import { SCHEMA, type Db, type Value } from '../../core/db'
 import { fillSample } from '../../core/sample'
 
 // The demo runs the same API code as the server, on SQLite inside the browser.
-const STORE = 'maallem-demo-1', TOKEN = 'maallem-demo-session', ROUNDS = 20_000
+const STORE = 'maallem-demo-2', TOKEN = 'maallem-demo-session', ROUNDS = 20_000
 
 const idb = <T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T>) => new Promise<T>((resolve, reject) => {
   const open = indexedDB.open('maallem', 1)

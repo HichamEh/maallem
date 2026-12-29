@@ -7,12 +7,12 @@ import { errorText, useApp, useTitle } from '../app'
 import { ApiError, call, IS_DEMO } from '../client'
 import { CityOptions, Field } from '../ui/parts'
 
-export const enterDemo = (role: Role) => call('POST', '/login', { email: DEMO[role], password: DEMO.password, role })
+export const enterDemo = (role: Role) => call('POST', '/login', { login: DEMO[role], password: DEMO.password, role })
 
 export default function Login({ mode }: { mode: 'login' | 'join' }) {
   const { t, refresh } = useApp(), go = useNavigate(), [params, setParams] = useSearchParams()
   const role: Role = params.get('as') === 'company' ? 'company' : 'worker'
-  const [v, setV] = useState({ name: '', email: '', password: '', trade: '', city: '', company: '' })
+  const [v, setV] = useState({ name: '', login: '', phone: '', ice: '', email: '', password: '', trade: '', city: '', company: '' })
   const [error, setError] = useState<unknown>(), [busy, setBusy] = useState(false), [show, setShow] = useState(false)
   const fields = error instanceof ApiError ? error.fields : {}
   useTitle(mode === 'login' ? t.signIn : t.join)
@@ -27,8 +27,8 @@ export default function Login({ mode }: { mode: 'login' | 'join' }) {
   const enter = async (work: () => Promise<unknown>, as: Role) => { setBusy(true); setError(undefined); try { await work(); await done(as) } catch (x) { setError(x) } finally { setBusy(false) } }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const { name, email, password, trade, city, company } = v
-    void enter(() => mode === 'login' ? call('POST', '/login', { email, password, role }) : call('POST', '/register', { role, name, email, password, city, ...(role === 'worker' ? { trade } : { company }) }), role)
+    const { name, login, phone, ice, email, password, trade, city, company } = v
+    void enter(() => mode === 'login' ? call('POST', '/login', { login, password, role }) : call('POST', '/register', { role, name, email, password, city, ...(role === 'worker' ? { trade, phone } : { company, ice }) }), role)
   }
   return (
     <div className="gate" data-role={role}>
@@ -45,8 +45,11 @@ export default function Login({ mode }: { mode: 'login' | 'join' }) {
       <form onSubmit={submit} noValidate>
         {error !== undefined && <p className="banner" role="alert">{errorText(t, error)}</p>}
         {mode === 'join' && role === 'company' && <Field label={t.companyName} error={fields.company}>{(p) => <input {...p} value={v.company} onChange={set('company')} autoComplete="organization" />}</Field>}
+        {mode === 'join' && role === 'company' && <Field label={t.ice} error={fields.ice} hint={t.iceHint}>{(p) => <input {...p} value={v.ice} onChange={set('ice')} inputMode="numeric" maxLength={20} dir="ltr" />}</Field>}
         {mode === 'join' && <Field label={t.name} error={fields.name}>{(p) => <input {...p} value={v.name} onChange={set('name')} autoComplete="name" />}</Field>}
-        <Field label={t.email} error={fields.email}>{(p) => <input {...p} type="email" value={v.email} onChange={set('email')} autoComplete="email" dir="ltr" />}</Field>
+        {mode === 'login' ? <Field label={t.phoneOrEmail} error={fields.login}>{(p) => <input {...p} value={v.login} onChange={set('login')} autoComplete="username" autoCapitalize="none" spellCheck={false} dir="ltr" />}</Field>
+          : <>{role === 'worker' && <Field label={t.phone} error={fields.phone}>{(p) => <input {...p} type="tel" value={v.phone} onChange={set('phone')} autoComplete="tel" placeholder="06 12 34 56 78" dir="ltr" />}</Field>}
+        <Field label={t.email} error={fields.email} optional={role === 'worker'}>{(p) => <input {...p} type="email" value={v.email} onChange={set('email')} autoComplete="email" dir="ltr" />}</Field></>}
         <Field label={t.password} error={fields.password} {...(mode === 'join' ? { hint: t.passwordHelp } : {})}>{(p) => <span className="secret"><input {...p} type={show ? 'text' : 'password'} value={v.password} onChange={set('password')} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} dir="ltr" /><button type="button" className="link" aria-pressed={show} onClick={() => setShow(!show)}>{show ? t.hide : t.show}</button></span>}</Field>
         {mode === 'join' && <div className="two">
           {role === 'worker' && <Field label={t.yourTrade} error={fields.trade}>{(p) => <select {...p} value={v.trade} onChange={set('trade')}><option value="">{t.choose}</option>{TRADES.map((x) => <option key={x} value={x}>{t.trade[x]}</option>)}</select>}</Field>}

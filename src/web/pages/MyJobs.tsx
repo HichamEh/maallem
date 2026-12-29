@@ -17,7 +17,7 @@ export default function MyJobs() {
         const people = Object.values(j.counts ?? {}).reduce((a, b) => a + b, 0), fresh = j.counts?.sent ?? 0
         return (
           <li key={j.id} data-status={j.status}>
-            <div><Link to={`/company/jobs/${j.id}`}><h2>{j.title}</h2></Link><p>{j.city}, {f.pay(j.payMin, j.payMax)} {t.perHour}, {t.starts} {f.day(j.start)}</p></div>
+            <div><Link to={`/company/jobs/${j.id}`}><h2>{j.title}</h2></Link><p>{f.city(j.city)}, {f.pay(j.payMin, j.payMax)} {t.perDay}, {t.starts} {f.day(j.start)}</p></div>
             <div className="places"><span className="slots" aria-hidden="true">{Array.from({ length: Math.min(j.positions, 12) }, (_, i) => <i key={i} data-on={i < (j.hired ?? 0)} />)}</span>{t.filled(j.hired ?? 0, j.positions)}</div>
             <div><strong>{t.applicants(people)}</strong> {fresh > 0 && <b className="count">{t.toRead(fresh)}</b>}</div>
             <div className="row"><span className="tag" data-status={j.status}>{t.jobStatus[j.status]}</span>{j.status === 'open' ? <button className="link" onClick={() => void set(j, 'paused')}>{t.pause}</button> : <button className="link" onClick={() => void set(j, 'open')}>{t.reopen}</button>}{j.status !== 'closed' && <button className="link" onClick={() => void set(j, 'closed')}>{t.close}</button>}<Link to={`/company/jobs/${j.id}/edit`}>{t.edit}</Link></div>

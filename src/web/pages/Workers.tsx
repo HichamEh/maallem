@@ -22,7 +22,7 @@ export default function Workers() {
         <label className="pick"><span>{t.certificate}</span><select value={params.get('cert') ?? ''} onChange={(e) => set('cert', e.target.value)}><option value="">{t.all}</option>{CERTS.map((x) => <option key={x} value={x}>{t.cert[x]}</option>)}</select></label></div>
       {!job && <p className="note">{t.chooseJob}</p>}
       {!data ? <Loading /> : data.length === 0 ? <div className="empty"><p>{t.noWorkers}</p></div> : <ul className="people">{data.map((w) => (
-        <li key={w.id}><header><div><h2>{w.name}</h2><p>{t.trade[w.profile.trade!]}, {t.years(w.profile.years)}, {w.profile.city}</p></div>{w.match && <Level score={w.match.score} />}</header>
+        <li key={w.id}><header><div><h2>{w.name}</h2><p>{t.trade[w.profile.trade!]}, {t.years(w.profile.years)}, {w.profile.city && f.city(w.profile.city)}</p></div>{w.match && <Level score={w.match.score} />}</header>
           <p dir="auto">{w.profile.about}</p>
           <p className="hint">{[t.travels(f.n(w.profile.radius)), w.profile.available && w.profile.available > today ? t.free(f.day(w.profile.available)) : '', w.profile.rate ? t.wants(f.money(w.profile.rate)) : ''].filter(Boolean).join('. ')}</p>
           <CertList certs={w.profile.certs} />

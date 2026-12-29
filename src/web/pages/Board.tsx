@@ -23,12 +23,12 @@ export default function Board() {
     <li key={a.id} draggable={Boolean(MOVES.company[a.status])} onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(a.id)); setDrag(a) }} onDragEnd={() => setDrag(null)}>
       <Link to={`/applications/${a.id}`}><h3>{a.worker.name}</h3><p>{a.worker.profile.trade && t.trade[a.worker.profile.trade]}, {t.years(a.worker.profile.years)}</p></Link>
       <Level score={a.match.score} />
-      <p className="hint">{a.worker.profile.certs.filter((c) => certState(c) !== 'expired').map((c) => t.cert[c.code]).join(', ')}</p>
+      <p className="hint">{a.worker.profile.certs.filter((c) => certState(c) !== 'expired').map((c) => t.cert[c.code]).join(t.comma)}</p>
       <div className="row between">{a.status === 'sent' ? <b className="count">{t.columns.new}</b> : a.unread > 0 ? <b className="count">{t.toRead(a.unread)}</b> : <span className="when">{f.ago(a.updated)}</span>}<MoveMenu compact a={a} onDone={done} /></div>
     </li>)
   return (
     <div className="page wide"><Link className="back" to="/company">{t.myJobs}</Link>
-      <div className="row between"><div><h1>{job.data.title}</h1><p>{job.data.city}, {f.pay(job.data.payMin, job.data.payMax)} {t.perHour}</p></div><div className="row"><Link className="button plain" to={`/company/jobs/${id}/edit`}>{t.edit}</Link><Link className="button" to={`/workers?job=${id}`}>{t.inviteSome}</Link></div></div>
+      <div className="row between"><div><h1>{job.data.title}</h1><p>{f.city(job.data.city)}, {f.pay(job.data.payMin, job.data.payMax)} {t.perDay}</p></div><div className="row"><Link className="button plain" to={`/company/jobs/${id}/edit`}>{t.edit}</Link><Link className="button" to={`/workers?job=${id}`}>{t.inviteSome}</Link></div></div>
       <div className="board">{COLUMNS.map((c) => {
         const target = c.has.at(-1)!, allowed = drag && target !== 'viewed' && MOVES.company[drag.status]?.includes(target), items = people.data!.filter((a) => c.has.includes(a.status))
         return <section key={c.key} data-drop={allowed ? 'yes' : drag ? 'no' : undefined} onDragOver={(e) => { if (allowed) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); if (drag && allowed) start(drag, target); setDrag(null) }}><h2>{t.columns[c.key]} <span>{f.n(items.length)}</span></h2>{items.length ? <ul>{items.map(card)}</ul> : <p className="hint">{t.emptyColumn}</p>}</section>

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { CITY_NAMES, COUNTRIES, countryOf, type Cert } from '../../core/catalog'
+import { CITY_NAMES, REGIONS, regionOf, type Cert } from '../../core/catalog'
 import type { Application, Job, Match, Status } from './types'
 import { errorText, useApp } from '../app'
 
@@ -12,7 +12,7 @@ export function Level({ score, large }: { score: number; large?: boolean }) {
 
 export function Why({ match }: { match: Match }) {
   const { t, f } = useApp()
-  const names = (codes: Cert[]) => codes.map((c) => t.cert[c]).join(', ')
+  const names = (codes: Cert[]) => codes.map((c) => t.cert[c]).join(t.comma)
   return (
     <ul className="why">
       {match.reasons.map((r) => {
@@ -30,8 +30,8 @@ export function Field({ label, error, hint, optional, children }: { label: strin
 }
 
 export function CityOptions() {
-  const { t } = useApp()
-  return <>{COUNTRIES.map((c) => <optgroup key={c} label={t.country[c]}>{CITY_NAMES.filter((x) => countryOf(x) === c).map((x) => <option key={x}>{x}</option>)}</optgroup>)}</>
+  const { t, f } = useApp()
+  return <>{REGIONS.map((r) => <optgroup key={r} label={t.region[r]}>{CITY_NAMES.filter((x) => regionOf(x) === r).map((x) => <option key={x} value={x}>{f.city(x)}</option>)}</optgroup>)}</>
 }
 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -49,7 +49,7 @@ export function Loading() { const { t } = useApp(); return <p className="loading
 
 export function JobFacts({ job }: { job: Job }) {
   const { t, f } = useApp()
-  return <ul className="facts"><li>{job.city}, {t.country[countryOf(job.city)]}</li><li>{t.contract[job.contract]}</li><li>{t.starts} {f.day(job.start)}</li>{job.housing && <li className="plus">{t.housing}</li>}{job.transport && <li className="plus">{t.transport}</li>}</ul>
+  return <ul className="facts"><li>{f.city(job.city)}</li><li>{t.contract[job.contract]}</li><li>{t.starts} {f.day(job.start)}</li><li className="plus">{t.cnss}</li>{job.housing && <li className="plus">{t.housing}</li>}{job.transport && <li className="plus">{t.transport}</li>}</ul>
 }
 
 export function StatusTag({ status }: { status: Status }) { const { t } = useApp(); return <span className="tag" data-status={status}>{t.status[status]}</span> }

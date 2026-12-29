@@ -1,21 +1,21 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { HOURS_PER_MONTH } from '../core/catalog'
+import { CITIES, DAYS_PER_MONTH, type City } from '../core/catalog'
 import type { Me } from '../core/types'
 import { ApiError, call } from './client'
 import { TEXT, type Lang, type Text } from './i18n'
 
 interface App {
   me: Me | null | undefined; refresh: () => Promise<Me | null>; lang: Lang; setLang: (l: Lang) => void; t: Text; say: (text: string) => void; toast: string
-  f: { n: (v: number) => string; money: (v: number) => string; pay: (a: number, b: number) => string; month: (a: number, b: number) => string; day: (iso: string) => string; ago: (iso: string) => string; clock: (iso: string) => string; ym: (v: string) => string }
+  f: { n: (v: number) => string; city: (c: City) => string; money: (v: number) => string; pay: (a: number, b: number) => string; month: (a: number, b: number) => string; day: (iso: string) => string; ago: (iso: string) => string; clock: (iso: string) => string; ym: (v: string) => string }
 }
 const Context = createContext<App>(null as never)
 export const useApp = () => useContext(Context)
 
-const LOCALE = { en: 'en-IE', fr: 'fr-FR', ar: 'ar-MA' }
+const LOCALE = { en: 'en-GB', fr: 'fr-MA', ar: 'ar-MA' }
 function firstLang(): Lang {
   try { const saved = localStorage.getItem('maallem-lang'); if (saved && saved in TEXT) return saved as Lang } catch { /* no storage */ }
   const l = navigator.language.slice(0, 2)
-  return l in TEXT ? (l as Lang) : 'en'
+  return l in TEXT ? (l as Lang) : 'fr'
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -39,13 +39,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const f = useMemo(() => {
     const L = LOCALE[lang], digits = lang === 'ar' ? { numberingSystem: 'latn' } : {}
-    const n = new Intl.NumberFormat(L, digits), money = (v: number, d = Number.isInteger(v) ? 0 : 2) => new Intl.NumberFormat(L, { style: 'currency', currency: 'EUR', minimumFractionDigits: d, maximumFractionDigits: d, ...digits }).format(v)
+    const n = new Intl.NumberFormat(L, digits), plain = (v: number, d = Number.isInteger(v) ? 0 : 2) => new Intl.NumberFormat(L === 'fr-MA' ? 'fr-FR' : L, { minimumFractionDigits: d, maximumFractionDigits: d, ...digits }).format(v), money = (v: number, d = Number.isInteger(v) ? 0 : 2) => `${plain(v, d)} ${TEXT[lang].dh}`
     const day = new Intl.DateTimeFormat(L, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC', ...digits }), clock = new Intl.DateTimeFormat(L, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...digits })
     const month = new Intl.DateTimeFormat(L, { month: 'short', year: 'numeric', timeZone: 'UTC', ...digits }), ago = new Intl.RelativeTimeFormat(L, { numeric: 'auto', ...digits })
-    const range = (a: string, b: string) => (a === b ? a : `${a} – ${b}`)
+    const range = (a: string, b: string) => `${a === b ? a : `${a} – ${b}`} ${TEXT[lang].dh}`
     return {
-      n: (v: number) => n.format(v), money, pay: (a: number, b: number) => range(money(a), money(b)), day: (iso: string) => day.format(new Date(iso)), clock: (iso: string) => clock.format(new Date(iso)), ym: (v: string) => month.format(new Date(`${v}-01`)),
-      month: (a: number, b: number) => { const r = (v: number) => money(Math.round((v * HOURS_PER_MONTH) / 10) * 10, 0); return range(r(a), r(b)) },
+      n: (v: number) => n.format(v), money, city: (c: City) => (lang === 'ar' ? CITIES[c][3] : TEXT[lang].cityName[c] ?? c), pay: (a: number, b: number) => range(plain(a), plain(b)), day: (iso: string) => day.format(new Date(iso)), clock: (iso: string) => clock.format(new Date(iso)), ym: (v: string) => month.format(new Date(`${v}-01`)),
+      month: (a: number, b: number) => { const r = (v: number) => plain(Math.round((v * DAYS_PER_MONTH) / 10) * 10, 0); return range(r(a), r(b)) },
       ago: (iso: string) => { const h = (Date.parse(iso) - Date.now()) / 3600000; return h > -1 ? ago.format(Math.min(0, Math.round(h * 60)), 'minute') : h > -20 ? ago.format(Math.round(h), 'hour') : ago.format(Math.round(h / 24), 'day') }
     }
   }, [lang])

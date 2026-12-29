@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { FINAL, MOVES, type Status } from '../../core/catalog'
+import { FINAL, isMobile, MOVES, showPhone, type Status } from '../../core/catalog'
 import type { Application, Message } from '../../core/types'
 import { errorText, useApp, useLoad, useTitle } from '../app'
-import { call } from '../client'
+import { call, IS_DEMO } from '../client'
 import { MoveMenu } from '../ui/Moves'
 import { Confirm, Level, Loading, Problem, StatusTag, Steps, Why } from '../ui/parts'
 import { CertList, PastList } from '../ui/People'
@@ -43,7 +43,7 @@ export default function ApplicationPage() {
   return (
     <div className="page case">
       <Link className="back" to={worker ? '/applications' : `/company/jobs/${a.job.id}`}>{t.back}</Link>
-      <header><h1>{worker ? a.job.title : a.worker.name}</h1><p>{worker ? `${a.job.company}, ${a.job.city}` : a.job.title}</p><div className="row"><StatusTag status={a.status} /><Level score={a.match.score} />{worker && <Link to={`/jobs/${a.job.id}`}>{t.viewJob}</Link>}{!worker && <MoveMenu a={a} onDone={(x) => { setData(x); void refresh() }} />}</div></header>
+      <header><h1>{worker ? a.job.title : a.worker.name}</h1><p>{worker ? `${a.job.company}, ${f.city(a.job.city)}` : a.job.title}</p><div className="row"><StatusTag status={a.status} /><Level score={a.match.score} />{worker && <Link to={`/jobs/${a.job.id}`}>{t.viewJob}</Link>}{!worker && <MoveMenu a={a} onDone={(x) => { setData(x); void refresh() }} />}</div></header>
       {a.offer && ['offer', 'hired'].includes(a.status) && <section className="offer"><h2>{worker && a.status === 'offer' ? t.openOffer : t.status[a.status]}</h2><p>{t.offerText(f.money(a.offer.pay), f.day(a.offer.start))}</p>{worker && a.status === 'offer' && <div className="row"><button className="button" onClick={() => setAsk('hired')}>{t.accept}</button><button className="button plain" onClick={() => setAsk('declined')}>{t.decline}</button></div>}</section>}
       <div className="split">
         <div>
@@ -52,8 +52,9 @@ export default function ApplicationPage() {
         </div>
         <div>
           <Steps a={a} />
-          {!worker && <section className="person"><h2>{t.profile}</h2><p>{p.trade && t.trade[p.trade]}, {t.years(p.years)}, {p.city}</p><p dir="auto">{p.about}</p>
-            <h3>{t.contact}</h3>{a.worker.email ? <p><a href={`mailto:${a.worker.email}`}>{a.worker.email}</a>{p.phone && <><br /><a href={`tel:${p.phone.replace(/[^+\d]/g, '')}`} dir="ltr">{p.phone}</a></>}</p> : <p className="hint">{t.contactLater}</p>}
+          {!worker && <section className="person"><h2>{t.profile}</h2><p>{p.trade && t.trade[p.trade]}, {t.years(p.years)}, {p.city && f.city(p.city)}</p><p dir="auto">{p.about}</p>
+            <h3>{t.contact}</h3>{p.phone || a.worker.email ? <div className="contact">{/* The invented numbers of the demo could belong to someone, so the demo never calls or writes to them. */}
+              {p.phone && (IS_DEMO ? <span dir="ltr">{showPhone(p.phone)}</span> : <a href={`tel:${p.phone}`} dir="ltr">{showPhone(p.phone)}</a>)}{p.phone && isMobile(p.phone) && (IS_DEMO ? <button className="button small" onClick={() => say(t.waDemo)}>{t.whatsapp}</button> : <a className="button small" target="_blank" rel="noreferrer" href={`https://wa.me/${p.phone.slice(1)}?text=${encodeURIComponent(t.waText(a.worker.name, a.job.title))}`}>{t.whatsapp}</a>)}{a.worker.email && <a href={`mailto:${a.worker.email}`}>{a.worker.email}</a>}</div> : <p className="hint">{t.contactLater}</p>}
             <h3>{t.certsTitle}</h3><CertList certs={p.certs} />{p.past.length > 0 && <><h3>{t.pastTitle}</h3><PastList past={p.past} /></>}</section>}
           <section><h2>{t.whyMatch}</h2><Why match={a.match} /></section>
           {worker && MOVES.worker[a.status]?.includes('withdrawn') && <button className="link danger" onClick={() => setAsk('withdrawn')}>{t.withdraw}</button>}

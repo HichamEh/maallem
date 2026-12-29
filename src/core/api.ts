@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CERTS, CITIES, CITY_NAMES, CONTRACTS, countryOf, distanceKm, FINAL, MOVES, STATUSES, TRADES, type Cert, type City, type Status, type Trade } from './catalog.ts'
+import { CERTS, CITIES, CITY_NAMES, CONTRACTS, distanceKm, FINAL, fold, MAX_DAY, MIN_DAY, MOVES, phoneNumber, regionOf, STATUSES, TRADE_WORDS, TRADES, type Cert, type City, type Status, type Trade } from './catalog.ts'
 import { checkPassword, hashPassword, hashToken, newToken } from './crypto.ts'
 import { transaction, type Db, type Value } from './db.ts'
 import { match } from './match.ts'
@@ -21,23 +21,29 @@ const day = z.iso.date('date')
 const line = (max: number) => z.string().trim().min(1, 'required').max(max, 'long')
 const text = (max: number) => z.string().trim().max(max, 'long')
 const email = z.string().trim().toLowerCase().max(200, 'long').pipe(z.email('email'))
+const noEmail = z.literal('').transform(() => null)
+const phone = z.string().trim().min(1, 'required').max(30, 'phone').transform((v, c) => { const p = phoneNumber(v); if (!p) c.addIssue({ code: 'custom', message: 'phone' }); return p ?? '' })
+const ice = z.string().transform((v) => v.replace(/\s/g, '')).pipe(z.string().min(1, 'required').regex(/^\d{15}$/, 'ice'))
+const pay = z.number('number').min(MIN_DAY, 'pay').max(MAX_DAY, 'pay')
 const password = z.string().min(10, 'short').max(200, 'long')
 
 const Register = z.discriminatedUnion('role', [
-  z.object({ role: z.literal('worker'), name: line(80), email, password, trade: z.enum(TRADES, 'required'), city: z.enum(CITY_NAMES, 'required') }),
-  z.object({ role: z.literal('company'), name: line(80), email, password, company: line(100), city: z.enum(CITY_NAMES, 'required') })
+  z.object({ role: z.literal('worker'), name: line(80), phone, email: z.union([noEmail, email]).default(null), password, trade: z.enum(TRADES, 'required'), city: z.enum(CITY_NAMES, 'required') }),
+  z.object({ role: z.literal('company'), name: line(80), email, password, company: line(100), ice, city: z.enum(CITY_NAMES, 'required') })
 ])
 const Worker = z.object({
   name: line(80), trade: z.enum(TRADES, 'required'), years: z.int('number').min(0, 'number').max(60, 'number'), city: z.enum(CITY_NAMES, 'required'),
-  radius: z.int().min(10).max(2000), rate: z.number('number').min(1, 'number').max(500, 'number').nullable(), available: day.nullable(), phone: text(30), about: text(800), visible: z.boolean(),
+  radius: z.int().min(10).max(2000), rate: pay.nullable(), available: day.nullable(), phone, email: z.union([noEmail, z.null(), email]).default(null), about: text(800), visible: z.boolean(),
   certs: z.array(z.object({ code: z.enum(CERTS), expires: day.nullable() })).max(CERTS.length),
   past: z.array(z.object({ title: line(80), company: line(100), from: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'date'), to: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'date').nullable() }).refine((p) => !p.to || p.to >= p.from, { message: 'order', path: ['to'] })).max(20)
 })
-const Company = z.object({ name: line(80), company: line(100), city: z.enum(CITY_NAMES, 'required'), size: z.enum(['1-10', '11-50', '51-250', '250+']), about: text(800) })
+const Company = z.object({ name: line(80), company: line(100), city: z.enum(CITY_NAMES, 'required'), size: z.enum(['1-10', '11-50', '51-250', '250+']), ice, about: text(800) })
 const JobInput = z.object({
-  title: line(100), trade: z.enum(TRADES, 'required'), city: z.enum(CITY_NAMES, 'required'), contract: z.enum(CONTRACTS), payMin: z.number('number').min(8, 'pay').max(300, 'pay'), payMax: z.number('number').min(8, 'pay').max(300, 'pay'),
+  title: line(100), trade: z.enum(TRADES, 'required'), city: z.enum(CITY_NAMES, 'required'), contract: z.enum(CONTRACTS), payMin: pay, payMax: pay,
   start: day, positions: z.int('number').min(1, 'number').max(200, 'number'), years: z.int('number').min(0, 'number').max(40, 'number'), housing: z.boolean(), transport: z.boolean(),
-  description: z.string().trim().min(40, 'short').max(4000, 'long'), certs: z.array(z.enum(CERTS)).max(CERTS.length)
+  description: z.string().trim().min(40, 'short').max(4000, 'long'), certs: z.array(z.enum(CERTS)).max(CERTS.length),
+  // Declaring workers to the CNSS is the law, so a job without this promise is not published.
+  declared: z.literal(true, 'declare')
 }).refine((j) => j.payMax >= j.payMin, { message: 'order', path: ['payMax'] })
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -49,27 +55,28 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 }
 
 type Row = Record<string, Value>
-interface Context { db: Db; user: { id: number; role: Role; name: string; email: string }; id: number; query: Record<string, string>; body: unknown; now: string; today: string; options: Options }
+interface User { id: number; role: Role; name: string; email: string | null; phone: string | null }
+interface Context { db: Db; user: User; id: number; query: Record<string, string>; body: unknown; now: string; today: string; options: Options }
 
 /* ---------- reading ---------- */
 
 function workerProfile(db: Db, id: number): WorkerProfile {
-  const w = db.get(`SELECT * FROM workers WHERE user_id = ?`, id)!
+  const w = db.get(`SELECT w.*, u.phone FROM workers w JOIN users u ON u.id = w.user_id WHERE w.user_id = ?`, id)!
   return {
     trade: w.trade as Trade | null, years: w.years as number, city: w.city as City | null, radius: w.radius as number, rate: w.rate as number | null, available: w.available as string | null,
-    phone: w.phone as string, about: w.about as string, visible: Boolean(w.visible),
+    phone: (w.phone as string | null) ?? '', about: w.about as string, visible: Boolean(w.visible),
     certs: db.all<{ code: Cert; expires: string | null }>(`SELECT code, expires FROM worker_certs WHERE user_id = ? ORDER BY code`, id).map((c) => ({ ...c })),
     past: db.all(`SELECT title, company, since, until FROM worker_past WHERE user_id = ? ORDER BY COALESCE(until, '9999') DESC, since DESC`, id)
       .map((p) => ({ title: p.title as string, company: p.company as string, from: p.since as string, to: p.until as string | null }))
   }
 }
 
-const JOB = `SELECT j.*, c.company, c.city AS company_city, c.size, c.about, (SELECT group_concat(code) FROM job_certs WHERE job_id = j.id) AS certs FROM jobs j JOIN companies c ON c.user_id = j.company_id`
+const JOB = `SELECT j.*, c.company, c.city AS company_city, c.size, c.ice, c.about, (SELECT group_concat(code) FROM job_certs WHERE job_id = j.id) AS certs FROM jobs j JOIN companies c ON c.user_id = j.company_id`
 const toJob = (r: Row): Job => ({
   id: r.id as number, title: r.title as string, trade: r.trade as Trade, city: r.city as City, contract: r.contract as Job['contract'], payMin: r.pay_min as number, payMax: r.pay_max as number, start: r.start as string,
   positions: r.positions as number, years: r.years as number, housing: Boolean(r.housing), transport: Boolean(r.transport), description: r.description as string, status: r.status as Job['status'], created: r.created as string,
   certs: r.certs ? ((r.certs as string).split(',').sort() as Cert[]) : [],
-  company: { id: r.company_id as number, name: r.company as string, city: r.company_city as City, size: r.size as string, about: r.about as string }
+  company: { id: r.company_id as number, name: r.company as string, city: r.company_city as City, size: r.size as string, ice: r.ice as string, about: r.about as string }
 })
 
 function forWorker(db: Db, job: Job, workerId: number, profile: WorkerProfile): Job {
@@ -90,7 +97,7 @@ function application(db: Db, id: number, viewer: { id: number; role: Role }): Ap
     unread: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE application_id = ? AND sender_id <> ? AND read = 0`, id, viewer.id)!.n,
     offer: a.offer_pay ? { pay: a.offer_pay as number, start: a.offer_start as string } : null,
     job: { id: job.id, title: job.title, trade: job.trade, city: job.city, company: job.company.name, start: job.start, payMin: job.payMin, payMax: job.payMax },
-    worker: { id: a.worker_id as number, name: a.name as string, profile: contact ? profile : { ...profile, phone: '' }, ...(contact ? { email: a.email as string } : {}) },
+    worker: { id: a.worker_id as number, name: a.name as string, profile: contact ? profile : { ...profile, phone: '' }, ...(contact ? { email: a.email as string | null } : {}) },
     match: match(job, profile), steps: db.all<{ status: Status; at: string; by: Role }>(`SELECT status, at, by FROM steps WHERE application_id = ? ORDER BY id`, id).map((s): Step => ({ ...s }))
   }
 }
@@ -122,8 +129,9 @@ function limit(db: Db, key: string, max: number, now: number) {
 }
 
 function saveWorker(db: Db, id: number, w: z.infer<typeof Worker>) {
-  db.run(`UPDATE users SET name = ? WHERE id = ?`, w.name, id)
-  db.run(`UPDATE workers SET trade = ?, years = ?, city = ?, radius = ?, rate = ?, available = ?, phone = ?, about = ?, visible = ? WHERE user_id = ?`, w.trade, w.years, w.city, w.radius, w.rate, w.available, w.phone, w.about, Number(w.visible), id)
+  for (const key of ['phone', 'email'] as const) if (w[key] && db.get(`SELECT 1 AS x FROM users WHERE ${key} = ? AND id <> ?`, w[key], id)) throw new Fail(409, 'invalid', { [key]: 'taken' })
+  db.run(`UPDATE users SET name = ?, phone = ?, email = ? WHERE id = ?`, w.name, w.phone, w.email, id)
+  db.run(`UPDATE workers SET trade = ?, years = ?, city = ?, radius = ?, rate = ?, available = ?, about = ?, visible = ? WHERE user_id = ?`, w.trade, w.years, w.city, w.radius, w.rate, w.available, w.about, Number(w.visible), id)
   db.run(`DELETE FROM worker_certs WHERE user_id = ?`, id)
   for (const c of w.certs) db.run(`INSERT OR REPLACE INTO worker_certs (user_id, code, expires) VALUES (?, ?, ?)`, id, c.code, c.expires)
   db.run(`DELETE FROM worker_past WHERE user_id = ?`, id)
@@ -138,13 +146,13 @@ function saveJobCerts(db: Db, id: number, certs: Cert[]) {
 
 type Handler = (c: Context) => unknown
 const routes: [method: string, path: string, role: Role | 'any', handler: Handler][] = [
-  ['GET', '/profile', 'worker', (c) => ({ name: c.user.name, ...workerProfile(c.db, c.user.id) })],
+  ['GET', '/profile', 'worker', (c) => ({ name: c.user.name, email: c.user.email ?? '', ...workerProfile(c.db, c.user.id) })],
   ['PUT', '/profile', 'worker', (c) => { const w = parse(Worker, c.body); transaction(c.db, () => saveWorker(c.db, c.user.id, w)); return { ok: true } }],
-  ['GET', '/company', 'company', (c) => ({ name: c.user.name, ...c.db.get<Row>(`SELECT company, city, size, about FROM companies WHERE user_id = ?`, c.user.id) })],
+  ['GET', '/company', 'company', (c) => ({ name: c.user.name, ...c.db.get<Row>(`SELECT company, city, size, ice, about FROM companies WHERE user_id = ?`, c.user.id) })],
   ['PUT', '/company', 'company', (c) => {
     const p = parse(Company, c.body)
     c.db.run(`UPDATE users SET name = ? WHERE id = ?`, p.name, c.user.id)
-    c.db.run(`UPDATE companies SET company = ?, city = ?, size = ?, about = ? WHERE user_id = ?`, p.company, p.city, p.size, p.about, c.user.id)
+    c.db.run(`UPDATE companies SET company = ?, city = ?, size = ?, ice = ?, about = ? WHERE user_id = ?`, p.company, p.city, p.size, p.ice, p.about, c.user.id)
     return { ok: true }
   }],
 
@@ -235,7 +243,7 @@ const routes: [method: string, path: string, role: Role | 'any', handler: Handle
   }],
   ['POST', '/applications/:id/status', 'any', (c) => {
     const a = ownApplication(c)
-    const input = parse(z.object({ status: z.enum(STATUSES), offer: z.object({ pay: z.number('number').min(8, 'pay').max(300, 'pay'), start: day }).optional() }), c.body)
+    const input = parse(z.object({ status: z.enum(STATUSES), offer: z.object({ pay, start: day }).optional() }), c.body)
     if (!MOVES[c.user.role][a.status as Status]?.includes(input.status)) throw new Fail(409, 'move')
     if (input.status === 'offer') {
       if (!input.offer) throw new Fail(422, 'invalid', { 'offer.pay': 'required' })
@@ -270,8 +278,8 @@ const routes: [method: string, path: string, role: Role | 'any', handler: Handle
   ['GET', '/alerts', 'any', (c): Alert[] => c.db.all(`SELECT * FROM alerts WHERE user_id = ? ORDER BY id DESC LIMIT 40`, c.user.id).map((a) => ({ id: a.id as number, kind: a.kind as Alert['kind'], data: JSON.parse(a.data as string), at: a.at as string, read: Boolean(a.read) }))],
   ['POST', '/alerts/read', 'any', (c) => { c.db.run(`UPDATE alerts SET read = 1 WHERE user_id = ?`, c.user.id); return { ok: true } }],
   ['GET', '/account/data', 'any', (c) => ({
-    account: { ...c.db.get<Row>(`SELECT email, role, name, created FROM users WHERE id = ?`, c.user.id) },
-    profile: c.user.role === 'worker' ? workerProfile(c.db, c.user.id) : { ...c.db.get<Row>(`SELECT company, city, size, about FROM companies WHERE user_id = ?`, c.user.id) },
+    account: { ...c.db.get<Row>(`SELECT email, phone, role, name, created FROM users WHERE id = ?`, c.user.id) },
+    profile: c.user.role === 'worker' ? workerProfile(c.db, c.user.id) : { ...c.db.get<Row>(`SELECT company, city, size, ice, about FROM companies WHERE user_id = ?`, c.user.id) },
     applications: c.user.role === 'worker' ? c.db.all(`SELECT j.title, a.status, a.message, a.created FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.worker_id = ?`, c.user.id) : [],
     messages: c.db.all(`SELECT body, at FROM messages WHERE sender_id = ?`, c.user.id)
   })]
@@ -286,7 +294,7 @@ export function createApi(db: Db, options: Options = {}) {
 
   async function sessionUser(token: string | null | undefined, now: string) {
     if (!token) return null
-    const u = db.get<{ id: number; role: Role; name: string; email: string }>(`SELECT u.id, u.role, u.name, u.email FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?`, await hashToken(token), now)
+    const u = db.get<User>(`SELECT u.id, u.role, u.name, u.email, u.phone FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?`, await hashToken(token), now)
     return u ? { ...u } : null
   }
   async function open(userId: number, now: Date) {
@@ -295,7 +303,7 @@ export function createApi(db: Db, options: Options = {}) {
     db.run(`INSERT INTO sessions (token, user_id, expires) VALUES (?, ?, ?)`, await hashToken(token), userId, new Date(now.getTime() + 14 * 86400_000).toISOString())
     return token
   }
-  const me = (u: { id: number; role: Role; name: string; email: string }): Me => {
+  const me = (u: User): Me => {
     const company = u.role === 'company' ? db.get<{ company: string }>(`SELECT company FROM companies WHERE user_id = ?`, u.id)!.company : undefined
     return {
       ...u, ...(company ? { company } : {}), alerts: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM alerts WHERE user_id = ? AND read = 0`, u.id)!.n,
@@ -311,25 +319,30 @@ export function createApi(db: Db, options: Options = {}) {
       const input = parse<z.infer<typeof Register>>(Register, r.body)
       limit(db, `register:${ip}`, 10, date.getTime())
       const hash = await hashPassword(input.password, options.passwordRounds)
-      if (db.get(`SELECT 1 AS x FROM users WHERE email = ?`, input.email)) throw new Fail(409, 'invalid', { email: 'taken' })
+      const phone = input.role === 'worker' ? input.phone : null
+      if (phone && db.get(`SELECT 1 AS x FROM users WHERE phone = ?`, phone)) throw new Fail(409, 'invalid', { phone: 'taken' })
+      if (input.email && db.get(`SELECT 1 AS x FROM users WHERE email = ?`, input.email)) throw new Fail(409, 'invalid', { email: 'taken' })
       const id = transaction(db, () => {
-        const user = db.run(`INSERT INTO users (email, password, role, name, created) VALUES (?, ?, ?, ?, ?)`, input.email, hash, input.role, input.name, now)
+        const user = db.run(`INSERT INTO users (email, phone, password, role, name, created) VALUES (?, ?, ?, ?, ?, ?)`, input.email, phone, hash, input.role, input.name, now)
         if (input.role === 'worker') db.run(`INSERT INTO workers (user_id, trade, city) VALUES (?, ?, ?)`, user, input.trade, input.city)
-        else db.run(`INSERT INTO companies (user_id, company, city, size) VALUES (?, ?, ?, '1-10')`, user, input.company, input.city)
+        else db.run(`INSERT INTO companies (user_id, company, city, size, ice) VALUES (?, ?, ?, '1-10', ?)`, user, input.company, input.city, input.ice)
         return user
       })
-      return { status: 201, body: me({ id, role: input.role, name: input.name, email: input.email }), session: await open(id, date) }
+      return { status: 201, body: me({ id, role: input.role, name: input.name, email: input.email, phone }), session: await open(id, date) }
     }
     if (at === 'POST /login') {
-      const input = parse(z.object({ email, password: z.string().min(1, 'required').max(200), role: z.enum(['worker', 'company']) }), r.body)
+      const input = parse(z.object({ login: line(200), password: z.string().min(1, 'required').max(200), role: z.enum(['worker', 'company']) }), r.body)
       limit(db, `login:${ip}`, 30, date.getTime())
-      limit(db, `login:${input.email}`, 8, date.getTime())
-      const u = db.get<{ id: number; role: Role; name: string; email: string; password: string }>(`SELECT * FROM users WHERE email = ?`, input.email)
+      // Workers sign in with a phone number, written any way they like, or with an email.
+      const login = input.login.includes('@') ? input.login.toLowerCase() : phoneNumber(input.login)
+      if (!login) throw new Fail(422, 'invalid', { login: 'login' })
+      limit(db, `login:${login}`, 8, date.getTime())
+      const u = db.get<User & { password: string }>(`SELECT * FROM users WHERE email = ? OR phone = ?`, login, login)
       if (!(await checkPassword(input.password, u?.password ?? (await decoy))) || !u) throw new Fail(401, 'login')
       // The password was right, so it is safe to say that the other door is the correct one.
       if (u.role !== input.role) throw new Fail(403, u.role === 'worker' ? 'useworker' : 'usecompany')
-      db.run(`DELETE FROM attempts WHERE key = ?`, `login:${input.email}`)
-      return { status: 200, body: me({ id: u.id, role: u.role, name: u.name, email: u.email }), session: await open(u.id, date) }
+      db.run(`DELETE FROM attempts WHERE key = ?`, `login:${login}`)
+      return { status: 200, body: me({ id: u.id, role: u.role, name: u.name, email: u.email, phone: u.phone }), session: await open(u.id, date) }
     }
     if (at === 'POST /logout') {
       if (r.token) db.run(`DELETE FROM sessions WHERE token = ?`, await hashToken(r.token))
@@ -341,15 +354,15 @@ export function createApi(db: Db, options: Options = {}) {
 
     if (at === 'GET /jobs') {
       const profile = user?.role === 'worker' ? workerProfile(db, user.id) : null
-      const words = (query.q ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6)
+      const words = fold(query.q ?? '').split(/\s+/).filter(Boolean).slice(0, 6).map((w) => w.replace(/^ال(?=.{3})/, ''))
       let jobs = db.all(`${JOB} WHERE j.status = 'open' ORDER BY j.created DESC, j.id DESC`).map(toJob)
       const total: Partial<Record<Trade, number>> = {}
       for (const j of jobs) total[j.trade] = (total[j.trade] ?? 0) + 1
       jobs = jobs.filter((j) =>
-        (!query.trade || j.trade === query.trade) && (!query.country || countryOf(j.city) === query.country) && (!query.contract || j.contract === query.contract) &&
+        (!query.trade || j.trade === query.trade) && (!query.region || regionOf(j.city) === query.region) && (!query.contract || j.contract === query.contract) &&
         (!query.housing || j.housing) && (!query.pay || j.payMax >= Number(query.pay)) &&
         (!query.near || !(query.near in CITIES) || distanceKm(query.near as City, j.city) <= (Number(query.km) || 50)) &&
-        words.every((w) => `${j.title} ${j.trade} ${j.city} ${j.company.name} ${j.description}`.toLowerCase().includes(w)))
+        (!words.length || ((text) => words.every((w) => text.includes(w)))(fold(`${j.title} ${TRADE_WORDS[j.trade]} ${j.city} ${CITIES[j.city][3]} ${j.company.name} ${j.description}`))))
       let list = user && profile ? jobs.map((j) => forWorker(db, j, user.id, profile)) : jobs
       if (query.saved && user) list = list.filter((j) => j.saved)
       if (query.sort === 'pay') list.sort((a, b) => b.payMax - a.payMax)

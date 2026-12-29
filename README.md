@@ -1,6 +1,6 @@
 # Maallem
 
-A job platform for construction. Workers find jobs that fit their trade and certificates. Companies post jobs, compare applicants, chat and make offers. *Maallem* (معلم) means master craftsman.
+A job platform for construction in Morocco, in Arabic, French and English. Workers find jobs that fit their trade and certificates. Companies post jobs, compare applicants, chat and make offers. *Maallem* (معلم) means master craftsman.
 
 **Live demo:** https://hichameh.github.io/maallem/ (press "Sign in", then enter as a worker or as a company)
 
@@ -12,7 +12,7 @@ This is a portfolio project. All people and companies are invented.
 
 **For workers**
 - Profile with trade, experience, travel distance, and certificates with end dates
-- Search by word, trade, country, distance, pay, contract and housing
+- Search by word, trade, region, distance, pay per day, contract and housing
 - A match score for every job, with the reason for each point
 - One page per application: steps, chat, and the offer to accept or decline
 
@@ -22,7 +22,17 @@ This is a portfolio project. All people and companies are invented.
 - Offers with pay and first day. The job closes by itself when all places are taken
 - Search for workers and invite them
 
-Everything works in English, French and Arabic (right to left), on phones, and with a keyboard.
+Everything works in Arabic (right to left), French and English, on phones, and with a keyboard.
+
+## Made for Morocco
+
+- **Phone first.** Workers sign up and sign in with a phone number, written any way they like. Email is optional.
+- **WhatsApp** opens from the application, but only from the interview step
+- **Pay in dirhams per day.** The site refuses a job or an offer under the legal minimum: 143.36 DH gross for 8 hours (SMIG of 17.92 DH an hour, since 1 January 2026). The number is in one place, `SMIG_HOUR` in `src/core/catalog.ts`
+- **CNSS and ICE.** A company gives its ICE number and must promise to declare its workers before a job goes online
+- **Local trades and papers:** zellige, gebs, terrace waterproofing, OFPPT diplomas, CACES
+- **12 regions and 39 cities,** with names in Arabic
+- **Search that understands people.** "gebbas", "جباس" and "platrier" find the same jobs, and accents do not matter
 
 ## Details worth a look
 
@@ -40,7 +50,7 @@ npm run build
 npm start          # http://localhost:3000, with sample data
 ```
 
-Sample logins: `yassine@example.com` (worker) and `claire@example.com` (company), password `maallem-demo`.
+Sample logins: `yassine@example.com` or `06 00 00 00 01` (worker) and `salma@example.com` (company), password `maallem-demo`.
 
 | Command | What it does |
 | --- | --- |
@@ -52,7 +62,8 @@ Settings: `PORT`, `DATABASE` (file path), `SAMPLE=no` (start empty), `NODE_ENV=p
 
 ## Not included
 
-- No emails are sent, so there is no email confirmation or password reset yet
+- No SMS or emails are sent, so phone numbers are not confirmed and there is no password reset yet
+- ICE numbers and the CNSS promise come from the company and are not checked with any office
 - Certificates are typed in by the worker and not checked
 - Distances are straight lines between city centres
 
